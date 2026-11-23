@@ -101,9 +101,11 @@ static uint8_t hid_device_descriptor[] = {
     1,  // bDescriptorType
     0x00,
     0x02,              // bcdUSB
-    0,                 // bDeviceClass
-    0,                 // bDeviceSubClass
-    0,                 // bDeviceProtocol
+    // Miscellaneous / common class / interface association: the device carries
+    // a function made of several interfaces, which a host groups by association.
+    0xEF,              // bDeviceClass
+    0x02,              // bDeviceSubClass
+    0x01,              // bDeviceProtocol
     HID_ENDPOINT_SIZE, // bMaxPacketSize0
     LSB16(VENDOR_ID),
     MSB16(VENDOR_ID), // idVendor

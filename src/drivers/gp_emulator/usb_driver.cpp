@@ -42,6 +42,13 @@ static constexpr uint8_t CDC_BULK_EPSIZE_HI = THETAGP_USB_HIGH_SPEED ? 0x02 : 0x
 
 /* clang-format off */
 static constexpr uint8_t CDC_IFACE[] = {
+    // Interface association: the control and data interfaces are one function,
+    // which is how a host that groups by association (Windows) binds them.
+    0x08, 0x0B,
+    CDC_COM_INTERFACE,
+    0x02,
+    0x02, 0x02, 0x01,
+    0x00,
     0x09, 0x04,
     CDC_COM_INTERFACE,
     0x00, 0x01,

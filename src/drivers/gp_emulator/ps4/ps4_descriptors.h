@@ -127,9 +127,11 @@ static const uint8_t ps4_device_descriptor[] = {
     18,                       // bLength
     1,                        // bDescriptorType
     0x00, 0x02,               // bcdUSB
-    0,                        // bDeviceClass
-    0,                        // bDeviceSubClass
-    0,                        // bDeviceProtocol
+    // Miscellaneous / common class / interface association: the device carries
+    // a function made of several interfaces, which a host groups by association.
+    0xEF,                     // bDeviceClass
+    0x02,                     // bDeviceSubClass
+    0x01,                     // bDeviceProtocol
     64,                       // bMaxPacketSize0
     LSB16(PS4_VENDOR_ID), MSB16(PS4_VENDOR_ID),
     LSB16(PS4_PRODUCT_ID), MSB16(PS4_PRODUCT_ID),

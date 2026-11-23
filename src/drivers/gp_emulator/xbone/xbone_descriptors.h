@@ -153,12 +153,12 @@ static const uint8_t xbone_device_descriptor[] = {
     1,    // bDescriptorType
     0x00,
     0x02, // bcdUSB
-    // The device names no class of its own: the gamepad interface carries the
-    // protocol's class, and a class here would keep the CDC interfaces behind
-    // it from binding.
-    0x00, // bDeviceClass
-    0x00, // bDeviceSubClass
-    0x00, // bDeviceProtocol
+    // Miscellaneous / common class / interface association: the CDC function is
+    // grouped by its association, and the gamepad interface still carries the
+    // protocol's class.
+    0xEF, // bDeviceClass
+    0x02, // bDeviceSubClass
+    0x01, // bDeviceProtocol
     0x40, // bMaxPacketSize0
     LSB16(XBONE_VENDOR_ID),
     MSB16(XBONE_VENDOR_ID), // idVendor
