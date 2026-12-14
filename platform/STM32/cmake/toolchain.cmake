@@ -73,12 +73,12 @@ set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT} -fno-rtti -fno-exceptions -fno-t
 set(CMAKE_ASM_FLAGS_INIT "${COMMON_FLAGS} -x assembler-with-cpp -MMD -MP")
 
 # Debug flags
-set(CMAKE_C_FLAGS_DEBUG_INIT   "-O0 -g3")
-set(CMAKE_CXX_FLAGS_DEBUG_INIT "-O0 -g3")
+set(CMAKE_C_FLAGS_DEBUG_INIT   "-Og -g3")
+set(CMAKE_CXX_FLAGS_DEBUG_INIT "-Og -g3")
 
 # Release flags
-set(CMAKE_C_FLAGS_RELEASE_INIT   "-Os -g0")
-set(CMAKE_CXX_FLAGS_RELEASE_INIT "-Os -g0")
+set(CMAKE_C_FLAGS_RELEASE   "-O0 -g0 -DNDEBUG" CACHE STRING "Release C flags")
+set(CMAKE_CXX_FLAGS_RELEASE "-O0 -g0 -DNDEBUG" CACHE STRING "Release C++ flags")
 
 # =============================================================================
 # Linker Flags
