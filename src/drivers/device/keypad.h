@@ -222,16 +222,13 @@ private:
   SpiBus *_spi = nullptr;
   Gpio _parallelLoad;
 
-  using InputReader = void (Keypad::*)(uint32_t *);
-  InputReader _readInput = nullptr;
+  void readInputScanMatrix(uint32_t *mask);
+  void readInputIODirect(uint32_t *mask);
+  [[nodiscard]] bool readInputSpiDriven74HC165(uint32_t *mask);
 
-  [[maybe_unused]] void readInputScanMatrix(uint32_t *mask);
-  [[maybe_unused]] void readInputIODirect(uint32_t *mask);
-  [[maybe_unused]] void readInputSpiDriven74HC165(uint32_t *mask);
-
-  void initPins();
+  [[nodiscard]] bool initPins();
   void scanCallback();
-  static void timerCallback(void *context);
+  void debounce(uint32_t mask);
 
 public:
   static Keypad &getInstance() {

@@ -58,7 +58,7 @@ void cycleCounterInit(void) {
 
 #if defined(DWT_LAR_UNLOCK_VALUE)
 #if defined(STM32H7)
-  ITM->LAR = DWT_LAR_UNLOCK_VALUE;
+  DWT->LAR = DWT_LAR_UNLOCK_VALUE;
 #elif defined(STM32F7)
   DWT->LAR = DWT_LAR_UNLOCK_VALUE;
 #elif defined(STM32F4)

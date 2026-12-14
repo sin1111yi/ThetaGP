@@ -24,6 +24,7 @@
 #include "drivers/peripherals/gpio.h"
 #include "drivers/peripherals/nvic.h"
 #include "drivers/peripherals/nvic_exti.h"
+#include "drivers/peripherals/systick.h"
 #include "utils/log/log.h"
 #include "utils/time.h"
 
@@ -192,30 +193,23 @@ SpiBus::~SpiBus() {
 
 
 void SpiBus::enableClock() {
-  RCC_PeriphCLKInitTypeDef periphClkInitStruct;
-  std::memset(&periphClkInitStruct, 0, sizeof(RCC_PeriphCLKInitTypeDef));
-
+  // Platform startup has already configured the shared PLL2 outputs.
   switch (_desc.spix) {
   case SpiInstance::Spi1:
   case SpiInstance::Spi2:
   case SpiInstance::Spi3:
-    periphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_SPI123;
-    periphClkInitStruct.Spi123ClockSelection = RCC_SPI123CLKSOURCE_PLL2;
+    __HAL_RCC_SPI123_CONFIG(RCC_SPI123CLKSOURCE_PLL2);
     break;
   case SpiInstance::Spi4:
   case SpiInstance::Spi5:
-    periphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_SPI45;
-    periphClkInitStruct.Spi45ClockSelection = RCC_SPI45CLKSOURCE_PLL2;
+    __HAL_RCC_SPI45_CONFIG(RCC_SPI45CLKSOURCE_PLL2);
     break;
   case SpiInstance::Spi6:
-    periphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_SPI6;
-    periphClkInitStruct.Spi6ClockSelection = RCC_SPI6CLKSOURCE_PLL2;
+    __HAL_RCC_SPI6_CONFIG(RCC_SPI6CLKSOURCE_PLL2);
     break;
   default:
     break;
   }
-
-  HAL_RCCEx_PeriphCLKConfig(&periphClkInitStruct);
 
   enableBusSPIClock(_desc.spix);
 }
@@ -237,7 +231,17 @@ void SpiBus::configPins() {
 }
 
 
+void SpiBus::initPolling(uint32_t timeoutUs) {
+  setMode(Mode::Polling);
+  _pollTimeoutCycles = clockMicrosToCycles(timeoutUs);
+  init();
+}
+
 void SpiBus::init() {
+  _initialized = false;
+  if (_desc.spix == SpiInstance::SpiNone) {
+    return;
+  }
   if (_txBuf == nullptr || _rxBuf == nullptr) {
     LOG_ERROR("SPI%u: init skipped (txBuf=%p rxBuf=%p)",
               static_cast<unsigned>(_desc.spix) + 1,
@@ -280,7 +284,8 @@ void SpiBus::init() {
   SPI_HANDLE.Init.CLKPolarity = SPI_POLARITY_LOW;
   SPI_HANDLE.Init.CLKPhase = SPI_PHASE_1EDGE;
   SPI_HANDLE.Init.NSS = SPI_NSS_SOFT;
-  SPI_HANDLE.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_2;
+  SPI_HANDLE.Init.BaudRatePrescaler =
+      _mode == Mode::Polling ? SPI_BAUDRATEPRESCALER_16 : SPI_BAUDRATEPRESCALER_2;
   SPI_HANDLE.Init.FirstBit = SPI_FIRSTBIT_MSB;
   SPI_HANDLE.Init.TIMode = SPI_TIMODE_DISABLE;
   SPI_HANDLE.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -296,10 +301,17 @@ void SpiBus::init() {
   SPI_HANDLE.Init.MasterInterDataIdleness =
       SPI_MASTER_INTERDATA_IDLENESS_00CYCLE;
   SPI_HANDLE.Init.MasterReceiverAutoSusp = SPI_MASTER_RX_AUTOSUSP_DISABLE;
-  SPI_HANDLE.Init.MasterKeepIOState = SPI_MASTER_KEEP_IO_STATE_DISABLE;
+  SPI_HANDLE.Init.MasterKeepIOState = _mode == Mode::Polling
+                                         ? SPI_MASTER_KEEP_IO_STATE_ENABLE
+                                         : SPI_MASTER_KEEP_IO_STATE_DISABLE;
   SPI_HANDLE.Init.IOSwap = SPI_IO_SWAP_DISABLE;
   if (HAL_SPI_Init(&SPI_HANDLE) != HAL_OK) {
     LOG_ERROR("SPI%u init failed", spiIdx + 1);
+    return;
+  }
+
+  if (_mode == Mode::Polling) {
+    Bus::init();
     return;
   }
 
@@ -498,12 +510,15 @@ Result SpiBus::spiInternalReadWriteBufPolled(const uint8_t *txData,
   LL_SPI_SetTransferSize(SPIx, len);
   LL_SPI_Enable(SPIx);
   LL_SPI_StartMasterTransfer(SPIx);
-  const uint32_t started = time_us_32();
+  const uint32_t timeoutCycles = _pollTimeoutCycles != 0
+                                     ? _pollTimeoutCycles
+                                     : clockMicrosToCycles(kSpiTransferTimeoutUs);
+  const uint32_t started = clockCycleCounter();
   auto waitFor = [&](uint32_t flag) -> Result {
     while ((SPIx->SR & flag) == 0) {
       if (SPIx->SR & (SPI_SR_OVR | SPI_SR_MODF | SPI_SR_UDR | SPI_SR_TIFRE))
         return Result::Error;
-      if (time_us_32() - started >= kSpiTransferTimeoutUs)
+      if (clockCycleCounter() - started >= timeoutCycles)
         return Result::Timeout;
     }
     return Result::Ok;

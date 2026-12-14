@@ -69,6 +69,7 @@ public:
   SpiBus &operator=(const SpiBus &) = delete;
 
   void init() override;
+  void initPolling(uint32_t timeoutUs);
   void enableClock() override;
 
   void enable() { _desc.ncs.reset(); }
@@ -121,6 +122,7 @@ private:
 
   SpiDesc _desc;
   void *_halHandle = nullptr;
+  uint32_t _pollTimeoutCycles = 0;
 
   uint32_t _streamTxSrc = 0;
   uint32_t _streamRxDst = 0;

@@ -52,34 +52,25 @@ void Keypad::init() {
   if (_initialized)
     return;
 
-  initPins();
-
-  if constexpr (_mode == KeypadConfig::Mode::SpiDriven74HC165) {
-    _readInput = &Keypad::readInputSpiDriven74HC165;
-  } else if constexpr (_mode == KeypadConfig::Mode::IODirect) {
-    _readInput = &Keypad::readInputIODirect;
-  } else {
-    _readInput = &Keypad::readInputScanMatrix;
+  if (!initPins()) {
+    LOG_ERROR("keypad: input initialization failed");
+    return;
   }
 
-  auto setupTimer = [this](HardwareTimer &timer,
-                           Peripheral::TIMER::Instance instance) {
-    timer.config(instance, KeypadConfig::DEFAULT_SCAN_FREQ);
-    timer.setCallback(
-        [](void *self) {
-          auto *keypad = static_cast<Keypad *>(self);
-          if (keypad)
-            keypad->scanCallback();
-        },
-        this);
-    timer.init();
-    return timer.isInitialized();
-  };
-
-  setupTimer(_scanTimer, Peripheral::PeripheralsManager::getInstance().reservedTimer());
-
+  _scanTimer.config(Peripheral::PeripheralsManager::getInstance().reservedTimer(),
+                    KeypadConfig::DEFAULT_SCAN_FREQ);
+  _scanTimer.setCallback(
+      [](void *self) { static_cast<Keypad *>(self)->scanCallback(); }, this);
+  _scanTimer.init();
+  if (!_scanTimer.isInitialized()) {
+    LOG_ERROR("keypad: scan timer initialization failed");
+    return;
+  }
   _scanTimer.start();
-  _initialized = true;
+  _initialized = _scanTimer.isRunning();
+  if (!_initialized) {
+    LOG_ERROR("keypad: scan timer failed to start");
+  }
 }
 
 void Keypad::scanCallback() {
@@ -88,6 +79,30 @@ void Keypad::scanCallback() {
   // converts it where a conversion is wanted.
   const uint32_t startCycles = SystemTimer::getInstance().getCycleCounter();
 
+  uint32_t mask = 0;
+  bool valid = true;
+  if constexpr (_mode == KeypadConfig::Mode::SpiDriven74HC165) {
+    valid = readInputSpiDriven74HC165(&mask);
+  } else if constexpr (_mode == KeypadConfig::Mode::IODirect) {
+    readInputIODirect(&mask);
+  } else {
+    readInputScanMatrix(&mask);
+  }
+  if (valid) {
+    debounce(mask);
+  }
+
+  const uint32_t elapsedCycles =
+      SystemTimer::getInstance().getCycleCounter() - startCycles;
+  _scanCyclesLast = elapsedCycles;
+  _scanCyclesSum += elapsedCycles;
+  if (elapsedCycles > _scanCyclesMax) {
+    _scanCyclesMax = elapsedCycles;
+  }
+  _scanCyclesCount++;
+}
+
+void Keypad::debounce(uint32_t mask) {
   // The pair a profile carries. The longer of the two is what the release
   // threshold takes.
   const Gamepad::Config::Sys &sys =
@@ -102,9 +117,6 @@ void Keypad::scanCallback() {
   const uint8_t pressSamples = asked < 2 ? 2 : asked;
   const uint8_t releaseSamples =
       sys.deb_thr < pressSamples ? pressSamples : sys.deb_thr;
-
-  uint32_t mask = 0;
-  (this->*_readInput)(&mask);
 
   // One key at a time, from the raw mask this scan read: a sample that agrees
   // with a key's committed state clears both of its runs, and a run that
@@ -152,15 +164,6 @@ void Keypad::scanCallback() {
   // The committed mask is assembled whole and published once, so a reader sees
   // either the previous mask or this one, never a mixture of two keys.
   _pressedMask = committedMask;
-
-  // Raw cycles, kept unconverted; the readout converts.
-  const uint32_t elapsedCycles = SystemTimer::getInstance().getCycleCounter() - startCycles;
-  _scanCyclesLast = elapsedCycles;
-  _scanCyclesSum += elapsedCycles;
-  if (elapsedCycles > _scanCyclesMax) {
-    _scanCyclesMax = elapsedCycles;
-  }
-  _scanCyclesCount++;
 }
 
 void Keypad::getScanStats(ScanStats &out) const {
@@ -209,28 +212,25 @@ void Keypad::readInputScanMatrix(uint32_t *mask) {
   }
 }
 
-void Keypad::readInputSpiDriven74HC165(uint32_t *mask) {
 #if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
-  if (_spi == nullptr || !_spi->isInitialized()) {
-    return;
-  }
-
-  _spi->disable();
+bool Keypad::readInputSpiDriven74HC165(uint32_t *mask) {
   _parallelLoad.reset();
   for (uint32_t i = 0; i < KeypadConfig::GPIO_STABILIZE_DELAY_CYCLES; i++) {
     __NOP();
   }
+  _spi->enable();
   _parallelLoad.set();
   for (uint32_t i = 0; i < KeypadConfig::GPIO_STABILIZE_DELAY_CYCLES; i++) {
     __NOP();
   }
 
-  _spi->enable();
   const Result result = _spi->transmitReceive(
       s_keypadSpiTx, s_keypadSpiRx, BDCFG_KEYPAD_SR8_CHIP_NUM);
+  // Hold parallel load active while clock enable returns high.
+  _parallelLoad.reset();
   _spi->disable();
   if (result.isError()) {
-    return;
+    return false;
   }
 
   const bool activeLow = (_active == KeypadConfig::Active::Low);
@@ -240,7 +240,7 @@ void Keypad::readInputSpiDriven74HC165(uint32_t *mask) {
       const size_t serialIndex = byteIndex * 8 + bitIndex;
       const bool level =
           (s_keypadSpiRx[byteIndex] & (1U << (7U - bitIndex))) != 0;
-      if (level == activeLow) {
+      if (level != activeLow) {
         const uint8_t keyId =
             getKeyId(static_cast<uint8_t>(serialIndex));
         if (isValidKey(keyId)) {
@@ -249,10 +249,9 @@ void Keypad::readInputSpiDriven74HC165(uint32_t *mask) {
       }
     }
   }
-#else
-  UNUSED(mask);
-#endif
+  return true;
 }
+#endif
 
 void Keypad::readInputIODirect(uint32_t *mask) {
 #if defined(BDCFG_KEYPAD_DIRECT_PINS_NUM)
@@ -270,7 +269,7 @@ void Keypad::readInputIODirect(uint32_t *mask) {
 #endif
 }
 
-void Keypad::initPins() {
+bool Keypad::initPins() {
 #if defined(BDCFG_KEYPAD_DRIVE_IO_LIST) && defined(BDCFG_KEYPAD_SENSE_IO_LIST)
   const PinDesc drivePinsTmp[] = {BDCFG_KEYPAD_DRIVE_IO_LIST};
   const PinDesc sensePinsTmp[] = {BDCFG_KEYPAD_SENSE_IO_LIST};
@@ -317,8 +316,15 @@ void Keypad::initPins() {
       BDCFG_KEYPAD_SPI);
   _spi->setBuffers(s_keypadSpiTx, s_keypadSpiRx,
                    BDCFG_KEYPAD_SR8_CHIP_NUM);
-  _spi->setMode(Peripheral::BUS::Mode::Polling);
-  _spi->init();
+  if (!_spi->isInitialized()) {
+    // Half of each scan period is available for the SPI transaction.
+    constexpr uint32_t timeoutUs = 1000000U / KeypadConfig::DEFAULT_SCAN_FREQ / 2;
+    _spi->initPolling(timeoutUs);
+  }
+  return _parallelLoad.isInitialized() && _spi->isInitialized() &&
+         _spi->mode() == Peripheral::BUS::Mode::Polling;
+#else
+  return true;
 #endif
 }
 
