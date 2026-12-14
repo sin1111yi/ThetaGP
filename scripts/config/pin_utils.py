@@ -20,6 +20,8 @@ def validate_pin_format(pin_str: str) -> str | None:
         return f"Invalid port '{port_char}' (expected A-I)"
     if not pin_str[2:].isdigit():
         return f"Invalid pin number in '{pin_str}'"
+    if int(pin_str[2:]) > 15:
+        return f"Invalid pin number in '{pin_str}' (expected 0-15)"
     return None
 
 

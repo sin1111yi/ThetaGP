@@ -338,6 +338,133 @@ def check_cmake() -> None:
           produced.splitlines() == expected, produced)
 
 
+def spi_keypad_config() -> dict:
+    cfg = tomllib.loads(SOUND_TOML)
+    cfg["keypad"] = {
+        "drive_mode": "spi_74hc165",
+        "active_mode": "low",
+        "spi_chips": 4,
+        "pl": "PD6",
+        "key_map": list(range(32)),
+        "button_map": [[0, "B1"], [31, "E8"]],
+    }
+    cfg["bus"]["spi"].append({
+        "bind": "keypad", "peripheral": "SPI1",
+        "sclk": "PB3", "miso": "PB4", "mosi": "PD7", "ncs": "PD5",
+    })
+    return cfg
+
+
+def check_spi_keypad() -> None:
+    cfg = spi_keypad_config()
+    errors = validate(BOARD_SCHEMA, cfg)
+    check("74HC165: the declaration is sound", not errors, "; ".join(errors))
+    header = assemble_header(emit(BOARD_SCHEMA, cfg))
+    macros = dict(line.split(maxsplit=2)[1:]
+                  for line in header.splitlines()
+                  if line.startswith("#define ") and len(line.split()) >= 3)
+    for name, value in {
+        "BDCFG_KEYPAD_SPI": "BUS_SPI_2",
+        "BDCFG_KEYPAD_PL": "{Port::PortD, Pin::Pin6}",
+        "BDCFG_KEYPAD_SR8_CHIP_NUM": "4",
+        "BDCFG_KEYPAD_SPI_DESC_DATA":
+            "{BDCFG_KEYPAD_SPI, BDCFG_KEYPAD_PL, BDCFG_KEYPAD_SR8_CHIP_NUM}",
+    }.items():
+        check(f"74HC165: {name}", macros.get(name) == value, header)
+    check("74HC165: the bus descriptor carries SPI1 and all four pins",
+          "{SpiInstance::Spi1, {{Port::PortB, Pin::Pin3}, "
+          "{Port::PortD, Pin::Pin7}, {Port::PortB, Pin::Pin4}}, "
+          "{Port::PortD, Pin::Pin5}}" in header, header)
+
+    cfg["bus"]["spi"].insert(0, {
+        "peripheral": "SPI4", "sclk": "PE12", "mosi": "PE14",
+        "miso": "PE13", "ncs": "PE11",
+    })
+    header = assemble_header(emit(BOARD_SCHEMA, cfg))
+    check("74HC165: an unbound bus preserves the bound bus index",
+          any(line.split() == ["#define", "BDCFG_KEYPAD_SPI", "BUS_SPI_2"]
+              for line in header.splitlines()), header)
+
+    cfg = spi_keypad_config()
+    cfg["bus"]["spi"].reverse()
+    header = assemble_header(emit(BOARD_SCHEMA, cfg))
+    check("74HC165: keypad can be the first bound bus",
+          any(line.split() == ["#define", "BDCFG_KEYPAD_SPI", "BUS_SPI_1"]
+              for line in header.splitlines()), header)
+
+    for count in range(1, 5):
+        cfg = spi_keypad_config()
+        cfg["keypad"]["spi_chips"] = count
+        cfg["keypad"]["key_map"] = list(range(count * 8))
+        cfg["keypad"]["drive_mode"] = "SPI_74HC165"
+        errors = validate(BOARD_SCHEMA, cfg)
+        check(f"74HC165: {count} chips and uppercase mode are accepted",
+              not errors, "; ".join(errors))
+        header = assemble_header(emit(BOARD_SCHEMA, cfg))
+        check(f"74HC165: {count} chips emits the descriptor",
+              "#define BDCFG_KEYPAD_SPI_DESC_DATA" in header, header)
+
+    for field, value, message in [
+        ("pl", None, "keypad.pl is required for spi_74hc165"),
+        ("pl", "PX6", "keypad.pl: Invalid port"),
+        ("pl", "PD16", "keypad.pl: Invalid pin number"),
+        ("pl", 6, "keypad.pl: Pin must be a string"),
+        ("spi_chips", 0, "keypad.spi_chips must be between 1 and 4"),
+        ("spi_chips", 5, "keypad.spi_chips must be between 1 and 4"),
+        ("key_map", None, "keypad.key_map is required for spi_74hc165"),
+        ("key_map", 0, "keypad.key_map must be a one-dimensional array"),
+        ("key_map", [0] * 31, "keypad.key_map has 31 entries, expected 32"),
+        ("key_map", [[0] * 8] * 4, "keypad.key_map[0] must be 0-31 or 0xFF"),
+        ("key_map", [32] * 32, "keypad.key_map[0] must be 0-31 or 0xFF"),
+        ("key_map", [True] * 32, "keypad.key_map[0] must be 0-31 or 0xFF"),
+        ("key_map", [-1] * 32, "keypad.key_map[0] must be 0-31 or 0xFF"),
+    ]:
+        cfg = spi_keypad_config()
+        if value is None:
+            del cfg["keypad"][field]
+        else:
+            cfg["keypad"][field] = value
+        errors = validate(BOARD_SCHEMA, cfg)
+        check(f"74HC165: reports {message}",
+              any(message in error for error in errors), "; ".join(errors))
+
+    for bindings in (0, 2):
+        cfg = spi_keypad_config()
+        keypad_bus = cfg["bus"]["spi"].pop()
+        cfg["bus"]["spi"].extend(dict(keypad_bus) for _ in range(bindings))
+        errors = validate(BOARD_SCHEMA, cfg)
+        message = ('requires exactly one bus.spi entry with bind = "keypad" '
+                   f"(found {bindings})")
+        check(f"74HC165: rejects {bindings} keypad bindings",
+              any(message in error for error in errors), "; ".join(errors))
+
+    cfg = spi_keypad_config()
+    del cfg["bus"]["spi"][-1]["peripheral"]
+    errors = validate(BOARD_SCHEMA, cfg)
+    check("74HC165: the bound bus must name a peripheral",
+          "bus.spi[1].peripheral is required" in errors, "; ".join(errors))
+
+    cfg = spi_keypad_config()
+    cfg["keypad"]["key_map"] = [31, 0xFF, 2, 0] + [0xFF] * 28
+    errors = validate(BOARD_SCHEMA, cfg)
+    check("74HC165: reordered and unconnected inputs are accepted",
+          not errors, "; ".join(errors))
+    header = assemble_header(emit(BOARD_SCHEMA, cfg))
+    check("74HC165: the key map preserves serial read order",
+          "     31, 255,   2,   0, 255, 255, 255, 255," in header, header)
+    check("74HC165: the empty sentinel is excluded from the maximum index",
+          any(line.split() == ["#define", "BDCFG_KEYPAD_MAX_KEY_INDEX", "31"]
+              for line in header.splitlines()), header)
+    cfg["keypad"]["key_map"] = [0xFF] * 32
+    errors = validate(BOARD_SCHEMA, cfg)
+    check("74HC165: every input may be unconnected",
+          not errors, "; ".join(errors))
+    header = assemble_header(emit(BOARD_SCHEMA, cfg))
+    check("74HC165: an unconnected map has maximum index zero",
+          any(line.split() == ["#define", "BDCFG_KEYPAD_MAX_KEY_INDEX", "0"]
+              for line in header.splitlines()), header)
+
+
 def check_reference() -> None:
     """The reference on disk is what the declaration makes of it.
 
@@ -363,6 +490,7 @@ def main() -> int:
           not validate(BOARD_SCHEMA, tomllib.loads(SOUND_TOML)))
 
     check_broken_declarations()
+    check_spi_keypad()
     check_cmake()
     check_reference()
 

@@ -689,6 +689,15 @@ def validate(schema: list[Table], cfg: dict) -> list[str]:
     return errors
 
 
+def emit_fields(out: Emission, items, entry: dict, namespace: dict) -> None:
+    """Emit the fields applicable to one table entry."""
+    for row, _ in rows(items, entry):
+        if row.name in entry:
+            row.emit(out, entry[row.name], row.macro_for(namespace), entry)
+        elif row.default is not None:
+            row.emit(out, row.default, row.macro_for(namespace), entry)
+
+
 def emit(schema: list[Table], cfg: dict) -> Emission:
     """The lines a board's declaration becomes."""
     out = Emission()
@@ -706,10 +715,6 @@ def emit(schema: list[Table], cfg: dict) -> Emission:
 
         for entry, _, name in _entries(table, held, []):
             namespace = {"NAME": name.upper(), "name": name} if name else {}
-            for row, _ in rows(table.items, entry):
-                if row.name in entry:
-                    row.emit(out, entry[row.name], row.macro_for(namespace), entry)
-                elif row.default is not None:
-                    row.emit(out, row.default, row.macro_for(namespace), entry)
+            emit_fields(out, table.items, entry, namespace)
 
     return out

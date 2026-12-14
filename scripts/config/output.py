@@ -6,7 +6,7 @@ driver indexes, a report rate is held to the link it travels on: each of those
 names its checks and its lines here, and the schema's row points at them.
 """
 
-from .engine import flag_line
+from .engine import emit_fields, flag_line, macro_line
 from .tables import (
     BUTTON_SUFFIXES,
     FLASH_CHIP_MAP,
@@ -43,8 +43,74 @@ LICENSE = (
 
 # ── Keypad ───────────────────────────────────────────────────────────────────
 
+def check_keypad_spi_map(value, path, entry) -> list[str]:
+    """One physical key index per bit read from the 74HC165 chain."""
+    if not isinstance(value, list):
+        return [f"{path} must be a one-dimensional array"]
+
+    errors = []
+    chips = entry.get("spi_chips")
+    if isinstance(chips, int) and not isinstance(chips, bool):
+        if len(value) != chips * 8:
+            errors.append(
+                f"{path} has {len(value)} entries, expected {chips * 8} "
+                "(spi_chips * 8)"
+            )
+    for index, key in enumerate(value):
+        if (isinstance(key, bool) or not isinstance(key, int)
+                or (key != NO_KEY and not 0 <= key < MAX_KEYPAD_BUTTONS)):
+            errors.append(
+                f"{path}[{index}] must be 0-{MAX_KEYPAD_BUTTONS - 1} "
+                f"or 0xFF (got {key})"
+            )
+    return errors
 
 
+def lines_keypad_spi_map(out, value, macro, entry) -> None:
+    """The serial-bit key map and the highest physical key index it carries."""
+    out.line("")
+    out.line(f"#define {macro} \\")
+    for start in range(0, len(value), 8):
+        cells = ", ".join(f"{key:3d}" for key in value[start:start + 8])
+        suffix = ", \\" if start + 8 < len(value) else ""
+        out.line(f"    {cells}{suffix}")
+    highest = max((key for key in value if key != NO_KEY), default=0)
+    out.line("")
+    out.line(macro_line("BDCFG_KEYPAD_MAX_KEY_INDEX", highest))
+    out.line(macro_line("BDCFG_KEYPAD_MASK_ARRAY_SIZE", 1))
+
+
+def check_keypad(cfg: dict, errors: list[str]) -> None:
+    """A 74HC165 keypad uses exactly one bound SPI bus."""
+    keypad = cfg.get("keypad") or {}
+    mode = keypad.get("drive_mode")
+    if not isinstance(mode, str) or mode.lower() != "spi_74hc165":
+        return
+
+    buses = (cfg.get("bus") or {}).get("spi", [])
+    if not isinstance(buses, list):
+        return
+    bindings = sum(isinstance(bus, dict) and bus.get("bind") == "keypad"
+                   for bus in buses)
+    if bindings != 1:
+        errors.append(
+            "keypad.drive_mode is 'spi_74hc165' and requires exactly one "
+            'bus.spi entry with bind = "keypad" '
+            f"(found {bindings})"
+        )
+
+
+def lines_keypad(out, held, table) -> None:
+    """The keypad fields and its SPI index, PL pin and chip-count descriptor."""
+    if held is None:
+        return
+    emit_fields(out, table.items, held, {})
+    if held["drive_mode"].lower() == "spi_74hc165":
+        out.line("")
+        out.line(macro_line(
+            "BDCFG_KEYPAD_SPI_DESC_DATA",
+            "{BDCFG_KEYPAD_SPI, BDCFG_KEYPAD_PL, BDCFG_KEYPAD_SR8_CHIP_NUM}"
+        ))
 
 
 # ── USB ──────────────────────────────────────────────────────────────────────

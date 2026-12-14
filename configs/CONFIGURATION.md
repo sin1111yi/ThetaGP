@@ -132,7 +132,8 @@ Pin strings use `P<port><pin>` format: `PA0`–`PI15`. Port letters are A–I.
 | `sense_pins` | string[] | Sense pin list (scan_matrix). 1–8 pins. |
 | `direct_pins` | string[] | Direct pin list (io_direct). 1–8 pins. |
 | `spi_chips` | int | Number of 74HC165 chips (spi_74hc165). 1–4. |
-| `key_map` | 2-D array | Drive × sense matrix of key indices (scan_matrix). |
+| `pl` | string | Parallel-load GPIO pin (spi_74hc165), required. |
+| `key_map` | array | Drive × sense matrix (scan_matrix), or a one-dimensional array of `spi_chips * 8` key indices in serial read order (spi_74hc165). |
 | `button_map` | 2-D array | `[index, button_name]` pairs. Max 32 entries. |
 
 **Key map** — each row corresponds to a drive pin, each column to a sense pin.
@@ -146,6 +147,21 @@ key_map = [
 ```
 
 Valid key indices: 0–63. `0xFF` means "no key."
+
+In `spi_74hc165` mode, the first entry maps the first bit read from the
+chain. Each index is 0–31, or `0xFF` for an unconnected input. Four chips
+carry 32 entries in one array.
+
+```toml
+spi_chips = 4
+pl = "PD6"
+key_map = [
+     0,  1,  2,  3,  4,  5,  6,  7,
+     8,  9, 10, 11, 12, 13, 14, 15,
+    16, 17, 18, 19, 20, 21, 22, 23,
+    24, 25, 26, 27, 28, 29, 30, 31,
+]
+```
 
 **Button names** — valid values:
 

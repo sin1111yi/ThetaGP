@@ -36,6 +36,9 @@ firmware looks its macros up by.
 
 ## `[keypad]` — required
 
+Validation and the lines are `lines_keypad`'s: the fields below are
+held to the rules, not emitted one by one.
+
 | Field | Accepts | When | Required | Becomes |
 |-------|---------|------|----------|---------|
 | `drive_mode` | one of: `io_direct`, `scan_matrix`, `spi_74hc165` |  | yes | `BDCFG_KEYPAD_DRIVE_MODE` |
@@ -44,7 +47,9 @@ firmware looks its macros up by.
 | `sense_pins` | a list of 1 to 8 pins | for scan_matrix | yes | — |
 | `key_map` | — | for scan_matrix |  | `BDCFG_KEYPAD_KEY_MAP` |
 | `direct_pins` | a list of 1 to 8 pins | for io_direct | yes | — |
-| `spi_chips` | an integer, 1 to 4 | for spi_74hc165 | yes | `BDCFG_KEYPAD_SPI_CHIPS` |
+| `spi_chips` | an integer, 1 to 4 | for spi_74hc165 | yes | `BDCFG_KEYPAD_SR8_CHIP_NUM` |
+| `pl` | a pin, `P<port><n>` (`PA0`–`PI15`) | for spi_74hc165 | yes | `BDCFG_KEYPAD_PL` |
+| `key_map` | `check_keypad_spi_map` holds it | for spi_74hc165 | yes | `BDCFG_KEYPAD_KEY_MAP` |
 | `button_map` | — |  |  | `BDCFG_KEYPAD_BUTTON_MAP` and the rows beside it |
 
 ## `[usb]`

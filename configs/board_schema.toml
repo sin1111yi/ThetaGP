@@ -104,6 +104,8 @@ when = ["source", "absent"]
 [[table]]
 path = ["keypad"]
 required = true
+reports = "check_keypad"
+lines = "lines_keypad"
 
 [[table.item]]
 item = "field"
@@ -174,9 +176,23 @@ note = "for spi_74hc165"
   name = "spi_chips"
   kind = "Int"
   required = true
-  macro = "BDCFG_KEYPAD_SPI_CHIPS"
+  macro = "BDCFG_KEYPAD_SR8_CHIP_NUM"
   low = 1
   high = 4
+
+  [[table.item.field]]
+  name = "pl"
+  kind = "Pin"
+  required = true
+  macro = "BDCFG_KEYPAD_PL"
+
+  [[table.item.field]]
+  name = "key_map"
+  kind = "Custom"
+  required = true
+  checks = "check_keypad_spi_map"
+  lines = "lines_keypad_spi_map"
+  macro = "BDCFG_KEYPAD_KEY_MAP"
 
 [[table.item]]
 item = "field"
