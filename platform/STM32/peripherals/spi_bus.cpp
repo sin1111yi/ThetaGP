@@ -161,6 +161,12 @@ SpiBus::SpiBus(SpiInstance spix, PinDesc clk, PinDesc mosi, PinDesc miso,
   _desc.ncs = Gpio(ncs);
 }
 
+SpiBus::SpiBus(SpiInstance spix, const PinDesc (&pins)[3], PinDesc ncs) {
+  _halHandle = new HalSpi();
+  setType(Type::Spi);
+  _desc = {spix, {pins[0], pins[1], pins[2]}, Gpio(ncs)};
+}
+
 SpiBus::SpiBus(const SpiDesc &desc) {
   _halHandle = new HalSpi();
   setType(Type::Spi);

@@ -39,6 +39,13 @@ namespace ThetaGP::Drivers::Device {
 using namespace Peripheral::GPIO;
 using namespace Peripheral::TIMER;
 
+#if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
+COMMON_ZERO_INIT static uint8_t
+    s_keypadSpiTx[BDCFG_KEYPAD_SR8_CHIP_NUM]{};
+COMMON_ZERO_INIT static uint8_t
+    s_keypadSpiRx[BDCFG_KEYPAD_SR8_CHIP_NUM]{};
+#endif
+
 Keypad::Keypad() : Device("keypad") {}
 
 void Keypad::init() {
@@ -47,7 +54,13 @@ void Keypad::init() {
 
   initPins();
 
-  _readInput = &Keypad::readInputScanMatrix;
+  if constexpr (_mode == KeypadConfig::Mode::SpiDriven74HC165) {
+    _readInput = &Keypad::readInputSpiDriven74HC165;
+  } else if constexpr (_mode == KeypadConfig::Mode::IODirect) {
+    _readInput = &Keypad::readInputIODirect;
+  } else {
+    _readInput = &Keypad::readInputScanMatrix;
+  }
 
   auto setupTimer = [this](HardwareTimer &timer,
                            Peripheral::TIMER::Instance instance) {
@@ -196,6 +209,67 @@ void Keypad::readInputScanMatrix(uint32_t *mask) {
   }
 }
 
+void Keypad::readInputSpiDriven74HC165(uint32_t *mask) {
+#if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
+  if (_spi == nullptr || !_spi->isInitialized()) {
+    return;
+  }
+
+  _spi->disable();
+  _parallelLoad.reset();
+  for (uint32_t i = 0; i < KeypadConfig::GPIO_STABILIZE_DELAY_CYCLES; i++) {
+    __NOP();
+  }
+  _parallelLoad.set();
+  for (uint32_t i = 0; i < KeypadConfig::GPIO_STABILIZE_DELAY_CYCLES; i++) {
+    __NOP();
+  }
+
+  _spi->enable();
+  const Result result = _spi->transmitReceive(
+      s_keypadSpiTx, s_keypadSpiRx, BDCFG_KEYPAD_SR8_CHIP_NUM);
+  _spi->disable();
+  if (result.isError()) {
+    return;
+  }
+
+  const bool activeLow = (_active == KeypadConfig::Active::Low);
+  for (size_t byteIndex = 0; byteIndex < BDCFG_KEYPAD_SR8_CHIP_NUM;
+       ++byteIndex) {
+    for (size_t bitIndex = 0; bitIndex < 8; ++bitIndex) {
+      const size_t serialIndex = byteIndex * 8 + bitIndex;
+      const bool level =
+          (s_keypadSpiRx[byteIndex] & (1U << (7U - bitIndex))) != 0;
+      if (level == activeLow) {
+        const uint8_t keyId =
+            getKeyId(static_cast<uint8_t>(serialIndex));
+        if (isValidKey(keyId)) {
+          *mask |= (1U << keyId);
+        }
+      }
+    }
+  }
+#else
+  UNUSED(mask);
+#endif
+}
+
+void Keypad::readInputIODirect(uint32_t *mask) {
+#if defined(BDCFG_KEYPAD_DIRECT_PINS_NUM)
+  const bool activeLow = (_active == KeypadConfig::Active::Low);
+  const PinState pressedState =
+      activeLow ? PinState::Reset : PinState::Set;
+  const PinDesc pins[] = {BDCFG_KEYPAD_DIRECT_PINS};
+  for (size_t i = 0; i < BDCFG_KEYPAD_DIRECT_PINS_NUM; ++i) {
+    if (Gpio(pins[i]).read() == pressedState && i < MAX_KEYS) {
+      *mask |= (1U << i);
+    }
+  }
+#else
+  UNUSED(mask);
+#endif
+}
+
 void Keypad::initPins() {
 #if defined(BDCFG_KEYPAD_DRIVE_IO_LIST) && defined(BDCFG_KEYPAD_SENSE_IO_LIST)
   const PinDesc drivePinsTmp[] = {BDCFG_KEYPAD_DRIVE_IO_LIST};
@@ -219,6 +293,32 @@ void Keypad::initPins() {
     gpio.config(Mode::Input, sensePull, Speed::High);
     gpio.init();
   }
+#endif
+
+#if defined(BDCFG_KEYPAD_DIRECT_PINS)
+  const PinDesc directPins[] = {BDCFG_KEYPAD_DIRECT_PINS};
+  const bool activeLow = (_active == KeypadConfig::Active::Low);
+  const Pull pull = activeLow ? Pull::PullUp : Pull::PullDown;
+  for (size_t i = 0; i < BDCFG_KEYPAD_DIRECT_PINS_NUM; ++i) {
+    Gpio gpio(directPins[i]);
+    gpio.config(Mode::Input, pull, Speed::High);
+    gpio.init();
+  }
+#endif
+
+#if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
+  const PinDesc parallelLoadPin = BDCFG_KEYPAD_PL;
+  _parallelLoad = Gpio(parallelLoadPin);
+  _parallelLoad.config(Mode::OutputPushPull, Pull::NoPull, Speed::VeryHigh);
+  _parallelLoad.init();
+  _parallelLoad.set();
+
+  _spi = &Peripheral::PeripheralsManager::getInstance().spiBus(
+      BDCFG_KEYPAD_SPI);
+  _spi->setBuffers(s_keypadSpiTx, s_keypadSpiRx,
+                   BDCFG_KEYPAD_SR8_CHIP_NUM);
+  _spi->setMode(Peripheral::BUS::Mode::Polling);
+  _spi->init();
 #endif
 }
 

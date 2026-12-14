@@ -82,9 +82,7 @@ void PeripheralsManager::initPeripherals() {
 
 void PeripheralsManager::initSpiBuses() {
 #if defined(BDCFG_SPI_DESC_DATA)
-  // The SPI descriptor groups its three pins, so it needs the bus named in
-  // front of it to reach the descriptor constructor; both boards carry one SPI.
-  COMMON_DATA static BUS::SpiBus g_buses[] = { BUS::SpiBus{ BDCFG_SPI_DESC_DATA } };
+  COMMON_DATA static BUS::SpiBus g_buses[] = { BDCFG_SPI_DESC_DATA };
   _spiBuses = g_buses;
   _spiCount = sizeof(g_buses) / sizeof(g_buses[0]);
 #else

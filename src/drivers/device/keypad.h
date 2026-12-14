@@ -26,6 +26,7 @@
 
 #include "configs/config_keys.gen.h"
 #include "drivers/device/device.h"
+#include "drivers/peripherals/bus/spi_bus.h"
 #include "drivers/peripherals/gpio.h"
 #include "drivers/peripherals/timer.h"
 
@@ -36,6 +37,8 @@ namespace ThetaGP::Drivers::Device {
 using Peripheral::GPIO::Pin;
 using Peripheral::GPIO::PinDesc;
 using Peripheral::GPIO::Port;
+using Peripheral::GPIO::Gpio;
+using Peripheral::BUS::SpiBus;
 using Peripheral::TIMER::HardwareTimer;
 
 enum class KeyState : bool {
@@ -163,10 +166,17 @@ private:
 #error "[keypad] active_mode is required — see configs/CONFIGURATION.md"
 #endif
 
+#if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
+  static constexpr size_t DRIVE_PIN_NUM = 0;
+  static constexpr size_t SENSE_PIN_NUM = 0;
+  static constexpr std::array<uint8_t, BDCFG_KEYPAD_SR8_CHIP_NUM * 8> _keyMap =
+      {{BDCFG_KEYPAD_KEY_MAP}};
+#else
   static constexpr size_t DRIVE_PIN_NUM = BDCFG_KEYPAD_DRIVE_PIN_NUM;
   static constexpr size_t SENSE_PIN_NUM = BDCFG_KEYPAD_SENSE_PIN_NUM;
   static constexpr auto _keyMap =
       std::array<std::array<uint8_t, SENSE_PIN_NUM>, DRIVE_PIN_NUM>{{BDCFG_KEYPAD_KEY_MAP}};
+#endif
   static constexpr size_t MAX_KEY_INDEX = BDCFG_KEYPAD_MAX_KEY_INDEX;
   static constexpr size_t MASK_ARRAY_SIZE = 1; // 32 keys = 1 uint32_t
   static constexpr size_t MAX_KEYS = 32;
@@ -207,8 +217,10 @@ private:
   static constexpr KeypadConfig::Mode _mode = BDCFG_KEYPAD_DRIVE_MODE;
   static constexpr KeypadConfig::Active _active = BDCFG_KEYPAD_ACTIVE_MODE;
 
-  std::array<PinDesc, BDCFG_KEYPAD_DRIVE_PIN_NUM> _drivePins;
-  std::array<PinDesc, BDCFG_KEYPAD_SENSE_PIN_NUM> _sensePins;
+  std::array<PinDesc, DRIVE_PIN_NUM> _drivePins;
+  std::array<PinDesc, SENSE_PIN_NUM> _sensePins;
+  SpiBus *_spi = nullptr;
+  Gpio _parallelLoad;
 
   using InputReader = void (Keypad::*)(uint32_t *);
   InputReader _readInput = nullptr;
@@ -255,10 +267,20 @@ public:
 
   void getCommitStats(CommitStats &out) const;
 
+#if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
+  static constexpr uint8_t getKeyId(uint8_t serialIdx) {
+    return serialIdx < _keyMap.size() ? _keyMap[serialIdx] : KEYPAD_NO_KEY;
+  }
+#endif
+
   static constexpr uint8_t getKeyId(uint8_t driveIdx, uint8_t senseIdx) {
     if (driveIdx >= DRIVE_PIN_NUM || senseIdx >= SENSE_PIN_NUM)
       return KEYPAD_NO_KEY;
+#if defined(BDCFG_KEYPAD_SR8_CHIP_NUM)
+    return KEYPAD_NO_KEY;
+#else
     return _keyMap[driveIdx][senseIdx];
+#endif
   }
 
   static constexpr void getKeyPosition(uint8_t keyId, uint8_t &driveIdx,

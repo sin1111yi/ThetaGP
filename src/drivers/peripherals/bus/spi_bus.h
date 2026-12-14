@@ -61,6 +61,7 @@ class SpiBus : public Bus {
 public:
   SpiBus(SpiInstance spix, GPIO::PinDesc clk, GPIO::PinDesc mosi,
          GPIO::PinDesc miso, GPIO::PinDesc ncs);
+  SpiBus(SpiInstance spix, const GPIO::PinDesc (&pins)[3], GPIO::PinDesc ncs);
   explicit SpiBus(const SpiDesc &desc);
   ~SpiBus() override;
 
