@@ -24,7 +24,7 @@
 // the choice among ready tasks, the miss policies, the statistics and the
 // comparison across the counter's wrap.
 
-#include "sched/core.h"
+#include "sched/scheduler.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -104,6 +104,40 @@ TaskSpec periodic(const char *name, void *context, uint32_t periodUs,
   spec.priority = priority;
   spec.periodUs = periodUs;
   return spec;
+}
+
+void panelStillRunsDuringLongCommands() {
+  using ThetaGP::Sched::periodUs;
+  using ThetaGP::Sched::reportClearanceUs;
+  constexpr uint32_t period = periodUs(8000);
+  static_assert(reportClearanceUs(periodUs(1000), 200) == 200);
+  for (uint32_t runtime : {17U, 21U, 32U, 46U}) {
+    Core core;
+    Clock clock;
+    attach(core, clock);
+    Counted report{&clock, 0, runtime};
+    Counted command{&clock, 0, 259};
+    Counted system{&clock, 0, 5};
+    Counted panel{&clock, 0, 2};
+    auto add = [&](const char *name, Counted &task, uint32_t interval,
+                   Priority priority, uint32_t clearance) {
+      auto spec = periodic(name, &task, interval, priority);
+      spec.startClearanceUs = reportClearanceUs(period, clearance);
+      check(core.add(spec) == AddError::None, name);
+    };
+    add("report", report, period, Priority::Realtime, 0);
+    add("command", command, periodUs(100), Priority::Normal, 50);
+    add("system", system, periodUs(1000), Priority::Low, 50);
+    add("panel", panel, periodUs(50), Priority::Low, 200);
+    check(core.start(), "the report task set starts");
+    while (clock.now < 1000000) {
+      if (!core.runOnce()) {
+        ++clock.now;
+      }
+    }
+    check(command.runs == 100 && system.runs == 1000 && panel.runs == 50,
+          "commands spanning report periods leave the panel schedulable");
+  }
 }
 
 void theTaskSetIsFrozenByStartAndFullAtItsCapacity() {
@@ -662,6 +696,7 @@ void uptimeAndBusyTimeSurviveTheClockWrap() {
 } // namespace
 
 int main() {
+  panelStillRunsDuringLongCommands();
   theTaskSetIsFrozenByStartAndFullAtItsCapacity();
   aPeriodicTaskRunsOncePerReleaseInIndexOrder();
   aHigherPriorityTaskIsChosenFirst();

@@ -31,6 +31,15 @@ namespace ThetaGP::Sched {
 // One microsecond period from a rate, for the call that registers a task.
 constexpr uint32_t periodUs(uint32_t hz) { return 1000000U / hz; }
 
+// Reserve half the time after the start guard for the report and ISR jitter.
+constexpr uint32_t reportClearanceUs(uint32_t reportPeriodUs, uint32_t desiredUs) {
+  if (reportPeriodUs <= kStartGuardUs) {
+    return 0;
+  }
+  const uint32_t limit = (reportPeriodUs - kStartGuardUs) / 2U;
+  return desiredUs < limit ? desiredUs : limit;
+}
+
 // One task as the diagnostics report it. The names are held here because they
 // belong to the outer layer, not to the core.
 struct TaskInfo {

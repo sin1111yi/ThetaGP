@@ -49,35 +49,21 @@ using namespace ThetaGP::Gamepad;
 
 namespace {
 
-// The report task is the highest-priority periodic task. Its measured maximum
-// execution time is below 20 us on the supported targets.
-constexpr uint32_t kGamepadBudgetUs = 20;
+constexpr uint32_t kReportPeriodUs = Sched::periodUs(THETAGP_CFG_USB_REPORT_RATE_HZ);
+static_assert(kReportPeriodUs > Sched::kStartGuardUs + 1U);
 
-// A task may run past the report release after it starts. The gate reserves
-// time for the next report task, scheduler bookkeeping and the task's request.
-constexpr uint32_t clearanceForReport(uint32_t desiredUs) {
-  constexpr uint32_t periodUs =
-      Sched::periodUs(THETAGP_CFG_USB_REPORT_RATE_HZ);
-  constexpr uint32_t reservedUs = kGamepadBudgetUs + Sched::kStartGuardUs;
-  constexpr uint32_t availableUs =
-      periodUs > reservedUs ? periodUs - reservedUs - 1U
-          : 0U;
-  return desiredUs < availableUs ? desiredUs : availableUs;
-}
-
-constexpr uint32_t kCommandClearanceUs = 50;
+// Configuration commands may span several reports once admitted.
 constexpr uint32_t kCommandStartClearanceUs =
-    clearanceForReport(kCommandClearanceUs);
-constexpr uint32_t kSystemClearanceUs = 50;
+    Sched::reportClearanceUs(kReportPeriodUs, 50);
 constexpr uint32_t kSystemStartClearanceUs =
-    clearanceForReport(kSystemClearanceUs);
+    Sched::reportClearanceUs(kReportPeriodUs, 50);
 #ifdef BDCFG_COPROCESSOR_UART
-constexpr uint32_t kLinkClearanceUs = 200;
-constexpr uint32_t kLinkStartClearanceUs = clearanceForReport(kLinkClearanceUs);
+constexpr uint32_t kLinkStartClearanceUs =
+    Sched::reportClearanceUs(kReportPeriodUs, 200);
 #endif
 #if THETAGP_CFG_HAS_RGB_STRIP
-constexpr uint32_t kLedClearanceUs = 250;
-constexpr uint32_t kLedStartClearanceUs = clearanceForReport(kLedClearanceUs);
+constexpr uint32_t kLedStartClearanceUs =
+    Sched::reportClearanceUs(kReportPeriodUs, 250);
 #endif
 
 // The reply payload and the frame built around it: one request is answered at
@@ -241,8 +227,7 @@ void ThetaGP::ThetaGamepad::registerTasks(void) {
 
   Scheduler &scheduler = Scheduler::getInstance();
   if (!scheduler.addPeriodic("GAMEPAD", "CORE", taskGamepadCore, nullptr,
-                             periodUs(THETAGP_CFG_USB_REPORT_RATE_HZ),
-                             Priority::Realtime)) {
+                             kReportPeriodUs, Priority::Realtime)) {
     LOG_ERROR("scheduler: GAMEPAD.CORE was not registered");
   }
   // A command waits for this task's next tick, so the period is the latency a
