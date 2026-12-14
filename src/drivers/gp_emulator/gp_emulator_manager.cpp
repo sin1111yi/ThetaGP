@@ -44,13 +44,12 @@ Enums::InputMode GPEmulatorManager::inputModeFromConfig() {
 void GPEmulatorManager::setup(Enums::InputMode mode) {
   inputMode = mode;
 
-  // The configuration mode carries no device: the board is answered by the
-  // store alone, and no gamepad interface is offered.
-  if (mode == Enums::InputMode::INPUT_MODE_CONFIG) {
-    return;
-  }
-
   switch (mode) {
+  case Enums::InputMode::INPUT_MODE_CONFIG:
+    // A saved configuration-mode request boots with HID and the CDC channel.
+    inputMode = Enums::InputMode::INPUT_MODE_GENERIC;
+    emulator = new HIDDriver();
+    break;
   case Enums::InputMode::INPUT_MODE_PS4:
     emulator = new PS4Driver();
     break;
