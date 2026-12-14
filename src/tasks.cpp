@@ -49,18 +49,18 @@ using namespace ThetaGP::Gamepad;
 
 namespace {
 
-// The time each task asks to have clear before the next report release when it
-// starts. It is not the length of a run: a wide reply keeps the command task
-// running across report releases. A clearance that does not fit between two
-// report releases, start guard included, is one the task never gets.
-// The task asks for this much quiet before a gamepad report release. A task
-// may run past that release after it starts, so only its start gate is clipped.
+// The report task is the highest-priority periodic task. Its measured maximum
+// execution time is below 20 us on the supported targets.
+constexpr uint32_t kGamepadBudgetUs = 20;
+
+// A task may run past the report release after it starts. The gate reserves
+// time for the next report task, scheduler bookkeeping and the task's request.
 constexpr uint32_t clearanceForReport(uint32_t desiredUs) {
   constexpr uint32_t periodUs =
       Sched::periodUs(THETAGP_CFG_USB_REPORT_RATE_HZ);
+  constexpr uint32_t reservedUs = kGamepadBudgetUs + Sched::kStartGuardUs;
   constexpr uint32_t availableUs =
-      periodUs > Sched::kStartGuardUs
-          ? periodUs - Sched::kStartGuardUs - 1U
+      periodUs > reservedUs ? periodUs - reservedUs - 1U
           : 0U;
   return desiredUs < availableUs ? desiredUs : availableUs;
 }
