@@ -53,26 +53,31 @@ namespace {
 // starts. It is not the length of a run: a wide reply keeps the command task
 // running across report releases. A clearance that does not fit between two
 // report releases, start guard included, is one the task never gets.
-constexpr bool fitsReportPeriod(uint32_t clearanceUs) {
-  return clearanceUs + Sched::kStartGuardUs <
-         Sched::periodUs(THETAGP_CFG_USB_REPORT_RATE_HZ);
+// The task asks for this much quiet before a gamepad report release. A task
+// may run past that release after it starts, so only its start gate is clipped.
+constexpr uint32_t clearanceForReport(uint32_t desiredUs) {
+  constexpr uint32_t periodUs =
+      Sched::periodUs(THETAGP_CFG_USB_REPORT_RATE_HZ);
+  constexpr uint32_t availableUs =
+      periodUs > Sched::kStartGuardUs
+          ? periodUs - Sched::kStartGuardUs - 1U
+          : 0U;
+  return desiredUs < availableUs ? desiredUs : availableUs;
 }
 
 constexpr uint32_t kCommandClearanceUs = 50;
-static_assert(fitsReportPeriod(kCommandClearanceUs),
-              "command task clearance does not fit the report period");
+constexpr uint32_t kCommandStartClearanceUs =
+    clearanceForReport(kCommandClearanceUs);
 constexpr uint32_t kSystemClearanceUs = 50;
-static_assert(fitsReportPeriod(kSystemClearanceUs),
-              "system task clearance does not fit the report period");
+constexpr uint32_t kSystemStartClearanceUs =
+    clearanceForReport(kSystemClearanceUs);
 #ifdef BDCFG_COPROCESSOR_UART
 constexpr uint32_t kLinkClearanceUs = 200;
-static_assert(fitsReportPeriod(kLinkClearanceUs),
-              "link task clearance does not fit the report period");
+constexpr uint32_t kLinkStartClearanceUs = clearanceForReport(kLinkClearanceUs);
 #endif
 #if THETAGP_CFG_HAS_RGB_STRIP
 constexpr uint32_t kLedClearanceUs = 250;
-static_assert(fitsReportPeriod(kLedClearanceUs),
-              "LED task clearance does not fit the report period");
+constexpr uint32_t kLedStartClearanceUs = clearanceForReport(kLedClearanceUs);
 #endif
 
 // The reply payload and the frame built around it: one request is answered at
@@ -244,19 +249,20 @@ void ThetaGP::ThetaGamepad::registerTasks(void) {
   // caller pays per frame.
   if (!scheduler.addPeriodic("COMM", "CMD_PROC", taskCmdProc, nullptr,
                               periodUs(THETAGP_CFG_CMD_PROC_HZ),
-                              Priority::Normal, 0, kCommandClearanceUs)) {
+                              Priority::Normal, 0, kCommandStartClearanceUs)) {
     LOG_ERROR("scheduler: COMM.CMD_PROC was not registered");
   }
 #if THETAGP_CFG_HAS_RGB_STRIP
   // The strip is cosmetic: it runs below every task that carries input.
   if (!scheduler.addPeriodic("LED", "EFFECT", taskLedEffect, nullptr,
                               THETAGP_CFG_LED_TASK_PERIOD_US, Priority::Low,
-                              0, kLedClearanceUs)) {
+                              0, kLedStartClearanceUs)) {
     LOG_ERROR("scheduler: LED.EFFECT was not registered");
   }
 #endif
   if (!scheduler.addPeriodic("SYSTEM", "UPDATE", taskSystemUpdate, nullptr,
-                              periodUs(1000), Priority::Low, 0, kSystemClearanceUs)) {
+                              periodUs(1000), Priority::Low, 0,
+                              kSystemStartClearanceUs)) {
     LOG_ERROR("scheduler: SYSTEM.UPDATE was not registered");
   }
 #ifdef BDCFG_COPROCESSOR_UART
@@ -264,7 +270,8 @@ void ThetaGP::ThetaGamepad::registerTasks(void) {
   // task for each one: at 50 Hz the longest a frame waits behind a task that is
   // already running is 20 ms, and a run of it passes 2 us.
   if (!scheduler.addPeriodic("LINK", "PANEL", taskCoprocessorLink, nullptr,
-                              periodUs(50), Priority::Low, 0, kLinkClearanceUs)) {
+                              periodUs(50), Priority::Low, 0,
+                              kLinkStartClearanceUs)) {
     LOG_ERROR("scheduler: LINK.PANEL was not registered");
   }
 #endif
