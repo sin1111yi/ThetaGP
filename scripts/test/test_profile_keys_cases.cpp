@@ -33,6 +33,7 @@
 #include "gamepad/config/config_defaults.h"
 #include "gamepad/config/config_store.h"
 #include "gamepad/config/key_table.h"
+#include "gamepad/gamepad_processing.h"
 #include "utils/json/json.h"
 #include "utils/log/log.h"
 
@@ -170,6 +171,37 @@ int main() {
     parseProfile(body, static_cast<uint32_t>(std::strlen(body)), &cfg);
     check(cfg.map.socd == kConfigDefaults.map.socd,
           "a body naming the whole name leaves the field at its default");
+  }
+
+  {
+    constexpr char body[] =
+        R"({"ver":3,"usb":{"input_mode":255},"map":{"dpad":1,"inv_x":1,"swap":1}})";
+    ConfigStore cfg = kConfigDefaults;
+    cfg.usb.input_mode = 4;
+    check(parseProfile(body, sizeof(body) - 1, &cfg), "read a saved profile");
+    check(cfg.usb.input_mode == 14, "configuration mode falls back to HID");
+    check(!keyElementAccepted(keyEntry(ConfigKey::UsbInputMode), 255),
+          "the USB mode key rejects configuration mode");
+
+    ThetaGP::Gamepad::ProcessingState state{};
+    auto &raw = state.raw;
+    raw.buttons = GAMEPAD_MASK_LEFT | GAMEPAD_MASK_B1;
+    raw.dpad = GAMEPAD_MASK_LEFT;
+    processState(state, cfg);
+    check(raw.dpad == 0 && raw.buttons == GAMEPAD_MASK_B1 &&
+              raw.lx == GAMEPAD_JOYSTICK_MID && raw.rx == GAMEPAD_JOYSTICK_MAX,
+          "a routed direction follows inversion and stick swap exactly once");
+    raw = {};
+    processState(state, cfg);
+    check(raw.rx == GAMEPAD_JOYSTICK_MID, "a released direction returns to center");
+    cfg = kConfigDefaults;
+    const uint16_t counts[] = {GAMEPAD_JOYSTICK_MID + 100, 0xFFFF, 8 << 8, 9 << 8};
+    cfg.cal.ly_c = 1000;
+    readAnalogInputs(raw, counts, 4, {.lx = 0, .ly = 1, .lt = 2, .rt = 3}, cfg);
+    processState(state, cfg);
+    check(raw.lx == GAMEPAD_JOYSTICK_MID && raw.ly == GAMEPAD_JOYSTICK_MID,
+          "a small displacement and an absent channel both stay centered");
+    check(raw.lt == 0 && raw.rt == 9, "trigger thresholds include the boundary");
   }
 
   std::printf("%d checks, %d failed\n", g_ran, g_failed);

@@ -52,7 +52,7 @@ type = "u8"
 min = 0
 max = 2
 default = 0
-exposed = false
+exposed = true
 enum = "DpadMode"
 doc = "D-pad routing (0 native d-pad, 1 left analog, 2 right analog)"
 
@@ -102,7 +102,7 @@ type = "bool"
 min = 0
 max = 1
 default = 0
-exposed = false
+exposed = true
 doc = "Swap the left and right analog sticks"
 
 # The rows below follow the order a profile body carries them in, and the body

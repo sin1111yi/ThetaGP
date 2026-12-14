@@ -26,6 +26,20 @@
 
 namespace ThetaGP::Gamepad {
 
+// Indices of normalized stick and trigger samples in the board's channel order.
+struct AnalogChannels {
+  uint8_t lx = 0xFF;
+  uint8_t ly = 0xFF;
+  uint8_t rx = 0xFF;
+  uint8_t ry = 0xFF;
+  uint8_t lt = 0xFF;
+  uint8_t rt = 0xFF;
+};
+
+void readAnalogInputs(GamepadRawInput &raw, const uint16_t *counts,
+                      uint8_t count, const AnalogChannels &axes,
+                      const Config::ConfigStore &cfg);
+
 // Memory the transforms keep between ticks, one entry per transform. Clearing
 // it forgets everything held before and leaves this tick's input alone.
 struct ProcessingMemory {

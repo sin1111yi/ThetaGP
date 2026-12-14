@@ -48,6 +48,8 @@ HARNESS = os.path.join(REPO_ROOT, "scripts", "test",
 SOURCES = [
     os.path.join(REPO_ROOT, "src", "gamepad", "config", "config_store.cpp"),
     os.path.join(REPO_ROOT, "src", "gamepad", "config", "key_table.cpp"),
+    os.path.join(REPO_ROOT, "src", "gamepad", "gamepad_processing.cpp"),
+    os.path.join(REPO_ROOT, "src", "gamepad", "gamepad_state.cpp"),
     os.path.join(REPO_ROOT, "src", "utils", "json", "json.cpp"),
     os.path.join(REPO_ROOT, "lib", "frozen", "frozen.c"),
 ]
@@ -63,7 +65,7 @@ INCLUDES = [
     # build_info.h carries the target's platform header and its board config;
     # the board headers are checked in with the board's own sources.
     os.path.join(REPO_ROOT, "platform", "STM32", "system"),
-    os.path.join(REPO_ROOT, "configs", "BoringTechH743"),
+    os.path.join(REPO_ROOT, "configs", os.environ.get("TARGET", "BoringTechH743")),
 ]
 
 

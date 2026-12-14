@@ -61,8 +61,10 @@ void Gamepad::registerKeypadDevice(Device *device) {
 }
 
 // Registers the board's analog channels.
-void Gamepad::registerAnalogInput(Drivers::Device::AnalogInput *device) {
+void Gamepad::registerAnalogInput(Drivers::Device::AnalogInput *device,
+                                  AnalogChannels axes) {
   _analogDevice = device;
+  _axes = axes;
 }
 
 // Registers the motor that turns the wheel.
@@ -72,6 +74,8 @@ void Gamepad::registerServoMotor(Drivers::Device::ServoMotor *motor) {
 
 // Reads the registered keypad into this tick's raw input.
 void Gamepad::read() {
+  _processing.raw = GamepadRawInput{};
+  _analogChannels = 0;
   if (_analogDevice != nullptr && _analogDevice->isInitialized()) {
     const uint8_t channels = _analogDevice->channelCount();
     _analogChannels =
@@ -79,6 +83,8 @@ void Gamepad::read() {
             ? channels
             : Drivers::Device::AnalogInput::kChannelMax;
     _analogDevice->read(_analogCounts);
+    readAnalogInputs(_processing.raw, _analogCounts, _analogChannels, _axes,
+                     *_cfg);
   }
 
   if (!_inputDevice || !_inputDevice->isInitialized()) {
@@ -86,9 +92,6 @@ void Gamepad::read() {
   }
 
   Keypad &keypad = static_cast<Keypad &>(*_inputDevice);
-
-  _processing.raw.buttons = 0;
-  _processing.raw.dpad = 0;
 
   uint32_t keypadMask = keypad.getPressed();
 

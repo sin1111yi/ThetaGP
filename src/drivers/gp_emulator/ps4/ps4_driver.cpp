@@ -141,8 +141,8 @@ bool PS4Driver::process(void *gamepad) {
   report.buttons_3 = (gp->pressedA1() ? PS4_MASK_PS : 0) |
                      (gp->pressedA2() ? PS4_MASK_TOUCHPAD : 0) | (counter & 0x3F);
 
-  report.left_trigger = gp->pressedL2() ? 0xFF : 0;
-  report.right_trigger = gp->pressedR2() ? 0xFF : 0;
+  report.left_trigger = gp->pressedL2() ? 0xFF : gp->getState().lt;
+  report.right_trigger = gp->pressedR2() ? 0xFF : gp->getState().rt;
 
   // The device stamps every report with a counter of its own clock: the host
   // reads it to tell one report from the next, and nothing depends on where

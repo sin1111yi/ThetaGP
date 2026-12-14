@@ -56,6 +56,7 @@ private:
   // The board's analog channels, the counts they were last read into, and how
   // many of them the board wires.
   Drivers::Device::AnalogInput *_analogDevice = nullptr;
+  AnalogChannels _axes{};
   uint16_t _analogCounts[Drivers::Device::AnalogInput::kChannelMax] = {};
   uint8_t _analogChannels = 0;
   // The motor that turns the wheel, absent on a board that wires none.
@@ -94,7 +95,8 @@ public:
 
   // Registers the board's analog channels; a board without a sensor registers
   // none and every channel reads as absent.
-  void registerAnalogInput(Drivers::Device::AnalogInput *device);
+  void registerAnalogInput(Drivers::Device::AnalogInput *device,
+                           AnalogChannels axes = {});
 
   // Registers the motor that turns the wheel; a board without one registers
   // none and force feedback has nowhere to go.
